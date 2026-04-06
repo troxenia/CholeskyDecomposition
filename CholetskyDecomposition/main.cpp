@@ -3,9 +3,10 @@
 #include <random>
 #include <vector>
 #include <algorithm>
+#include <iomanip>
 #include <omp.h>
 
-void generate_matrix(std::vector<double> A, const int n)
+void generate_matrix(std::vector<double>& A, const int n)
 {
     std::vector<double> B(n * n);
 
@@ -21,17 +22,6 @@ void generate_matrix(std::vector<double> A, const int n)
         }
     }
 
-    std::vector<double> BT(n * n);
-
-#pragma omp for collapse(2) schedule(static)
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            BT[i * n + j] = B[j * n + i];
-        }
-    }
-
 #pragma omp for schedule(guided)
     for (int i = 0; i < n; ++i)
     {
@@ -40,16 +30,16 @@ void generate_matrix(std::vector<double> A, const int n)
             double sum = 0.0;
             for (int k = 0; k < n; ++k)
             {
-                sum += BT[i * n + k] * BT[j * n + k];
+                sum += B[i * n + k] * B[j * n + k];
             }
             A[i * n + j] = A[j * n + i] = sum;
         }
     }
 }
 
-void cholesky_decomposition(std::vector<double> A, std::vector<double> L, const int n)
+void cholesky_decomposition(const std::vector<double>& A, std::vector<double>& L, const int n)
 {
-#pragma omp parallel for
+    std::fill(L.begin(), L.end(), 0.0);
 
     for (int j = 0; j < n; j++)
     {
@@ -60,7 +50,7 @@ void cholesky_decomposition(std::vector<double> A, std::vector<double> L, const 
         }
 
         double val = A[j * n + j] - sum;
-        L[j * n + j] = std::sqrt(std::max(val, 0.0));
+        L[j * n + j] = std::sqrt(std::max(val, 1e-10));
 
 #pragma omp parallel for shared(A, L, n, j) schedule(static)
         for (int i = j + 1; i < n; i++)
@@ -75,7 +65,7 @@ void cholesky_decomposition(std::vector<double> A, std::vector<double> L, const 
     }
 }
 
-bool check(const std::vector<double> A, const std::vector<double> L, const int n)
+bool check(const std::vector<double>& A, const std::vector<double>& L, const int n)
 {
     double max_err = 0.0;
 
@@ -99,12 +89,23 @@ bool check(const std::vector<double> A, const std::vector<double> L, const int n
     return max_err < 1e-7;
 }
 
+void print_matrix(const std::vector<double>& A, const int n)
+{
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            std::cout<< std::setw(8) << std::fixed << std::setprecision(3) << A[i * n + j] << " ";
+        }
+        std::cout << std::endl;
+    }
+}
 
 int main()
 {
-    const int N = 1000;
+    const int N = 10;
     std::vector<double> A(N * N);
-    std::vector<double> L(N * N, 0.0);
+    std::vector<double> L(N * N);
 
     generate_matrix(A, N);
 
@@ -112,9 +113,14 @@ int main()
     cholesky_decomposition(A, L, N);
     double end_time = omp_get_wtime();
 
-    std::cout << "Execution time: " << end_time - start_time << std::endl;
+    std::cout << "Execution time: " << end_time - start_time << "s" << std::endl;
 
     std::cout << (check(A, L, N) ? "Cholesky decomposition correct" : "Error in Cholesky decomposition") << std::endl;
+
+    //std::cout << "A:\n";
+    //print_matrix(A, N);
+    //std::cout << "L:\n";
+    //print_matrix(L, N);
 
     return 0;
 }
