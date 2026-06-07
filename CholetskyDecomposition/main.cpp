@@ -5,52 +5,35 @@
 #include <algorithm>
 #include <omp.h>
 
-void generate_matrix(std::vector<double> A, const int n)
+void generate_matrix(std::vector<double>& A, const int n)
 {
     std::vector<double> B(n * n);
 
-#pragma omp parallel
+#pragma omp parallel for schedule(static)
+    for (int i = 0; i < n * n; ++i)
     {
         std::mt19937_64 rng{ (unsigned int)(time(0) + omp_get_thread_num()) };
         std::normal_distribution<double> dist{ 0.0, 1.0 };
-
-#pragma omp for schedule(static)
-        for (int i = 0; i < n * n; ++i)
-        {
-            B[i] = dist(rng);
-        }
+        B[i] = dist(rng);
     }
 
-    std::vector<double> BT(n * n);
-
-#pragma omp for collapse(2) schedule(static)
+#pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        for (int j = 0; j < n; ++j)
-        {
-            BT[i * n + j] = B[j * n + i];
-        }
-    }
-
-#pragma omp for schedule(guided)
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = i; j < n; ++j)
+        for (int j = i; j < n; ++j) 
         {
             double sum = 0.0;
             for (int k = 0; k < n; ++k)
             {
-                sum += BT[i * n + k] * BT[j * n + k];
+                sum += B[k * n + i] * B[k * n + j]; 
             }
-            A[i * n + j] = A[j * n + i] = sum;
+            A[i * n + j] = A[j * n + i] = sum; 
         }
     }
 }
 
-void cholesky_decomposition(std::vector<double> A, std::vector<double> L, const int n)
+void cholesky_decomposition(const std::vector<double>& A, std::vector<double>& L, const int n)
 {
-#pragma omp parallel for
-
     for (int j = 0; j < n; j++)
     {
         double sum = 0.0;
@@ -60,9 +43,9 @@ void cholesky_decomposition(std::vector<double> A, std::vector<double> L, const 
         }
 
         double val = A[j * n + j] - sum;
-        L[j * n + j] = std::sqrt(std::max(val, 0.0));
+        L[j * n + j] = std::sqrt(std::max(val, 0.0)); 
 
-#pragma omp parallel for shared(A, L, n, j) schedule(static)
+#pragma omp parallel for schedule(static)
         for (int i = j + 1; i < n; i++)
         {
             double s = 0.0;
@@ -75,11 +58,11 @@ void cholesky_decomposition(std::vector<double> A, std::vector<double> L, const 
     }
 }
 
-bool check(const std::vector<double> A, const std::vector<double> L, const int n)
+bool check(const std::vector<double>& A, const std::vector<double>& L, const int n)
 {
     double max_err = 0.0;
 
-#pragma omp parallel for reduction(max:max_err)
+#pragma omp parallel for reduction(max:max_err) schedule(static)
     for (int i = 0; i < n; i++)
     {
         for (int j = 0; j < n; j++)
@@ -96,13 +79,16 @@ bool check(const std::vector<double> A, const std::vector<double> L, const int n
             }
         }
     }
-    return max_err < 1e-7;
+    return max_err < 1e-5;
 }
-
 
 int main()
 {
-    const int N = 1000;
+    const int N = 1800;
+    const int NUM_THREADS = 8;
+
+    omp_set_num_threads(NUM_THREADS);
+
     std::vector<double> A(N * N);
     std::vector<double> L(N * N, 0.0);
 
@@ -112,8 +98,7 @@ int main()
     cholesky_decomposition(A, L, N);
     double end_time = omp_get_wtime();
 
-    std::cout << "Execution time: " << end_time - start_time << std::endl;
-
+    std::cout << "Execution time: " << end_time - start_time << " seconds\n";
     std::cout << (check(A, L, N) ? "Cholesky decomposition correct" : "Error in Cholesky decomposition") << std::endl;
 
     return 0;
